@@ -1014,10 +1014,7 @@ fn is_messaging_app(bundle_id: &str) -> bool {
         }
     }
     // Heuristic: bundle contains "mail" or "messenger" or "chat".
-    if bid.contains("mail") || bid.contains("messenger") || bid.contains("chat") {
-        return true;
-    }
-    false
+    bid.contains("mail") || bid.contains("messenger") || bid.contains("chat")
 }
 
 // ---------------------------------------------------------------------------

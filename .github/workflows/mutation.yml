@@ -25,7 +25,7 @@ jobs:
   mutants:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           toolchain: stable
@@ -35,10 +35,44 @@ jobs:
       # --no-shuffle keeps the order stable, so two runs are comparable and a
       # diff in the output means a real change rather than a reordering.
       - name: mutation score
-        run: cargo mutants --no-shuffle -j4
+        run: |
+          set +e
+          cargo mutants --no-shuffle -j4
+          rc=$?
+          set -e
+          python3 -I - "$rc" <<'PY'
+          import pathlib, sys
+          rc = int(sys.argv[1])
+          if rc not in (0, 2):
+              sys.stderr.write(f"Unexpected cargo-mutants exit code: {rc}\n")
+              sys.exit(rc)
+          timeout_file = pathlib.Path("mutants.out/timeout.txt")
+          if timeout_file.exists():
+              timeouts = [ln.strip() for ln in timeout_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+              if timeouts:
+                  sys.stderr.write(f"Timed out mutants ({len(timeouts)}):\n" + "\n".join(timeouts) + "\n")
+                  sys.exit(1)
+          missed_file = pathlib.Path("mutants.out/missed.txt")
+          missed = [ln.strip() for ln in missed_file.read_text(encoding="utf-8").splitlines() if ln.strip()] if missed_file.exists() else []
+          if rc == 2 and not missed:
+              sys.stderr.write("cargo-mutants exited 2 with no missed.txt entries.\n")
+              sys.exit(1)
+          ALLOWED = (
+              ("replace match guard !l.trim().is_empty() with true", "web_write_class"),
+              ("replace match guard !l.trim().is_empty() with true", "web_label_is_irreversible"),
+              ("replace match guard !l.trim().is_empty() with true", "label_is_suspicious"),
+              ("replace match guard !l.trim().is_empty() with true", "label_tier"),
+              ('delete match arm "gui.type" | "gui.key"', "base_tier"),
+          )
+          unexpected = [ln for ln in missed if not any(frag in ln and fn in ln for frag, fn in ALLOWED)]
+          if unexpected:
+              sys.stderr.write("Unexpected surviving mutants:\n" + "\n".join(unexpected) + "\n")
+              sys.exit(1)
+          print(f"OK: {len(missed)} documented equivalent mutant(s), 0 unexpected survivors.")
+          PY
       - name: keep the report
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutants-report
           path: mutants.out/
