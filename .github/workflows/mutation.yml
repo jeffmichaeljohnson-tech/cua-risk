@@ -52,6 +52,11 @@ jobs:
               if timeouts:
                   sys.stderr.write(f"Timed out mutants ({len(timeouts)}):\n" + "\n".join(timeouts) + "\n")
                   sys.exit(1)
+          caught_file = pathlib.Path("mutants.out/caught.txt")
+          caught = [ln.strip() for ln in caught_file.read_text(encoding="utf-8").splitlines() if ln.strip()] if caught_file.exists() else []
+          if len(caught) < 100:
+              sys.stderr.write(f"Caught mutant floor violated: {len(caught)} < 100\n")
+              sys.exit(1)
           missed_file = pathlib.Path("mutants.out/missed.txt")
           missed = [ln.strip() for ln in missed_file.read_text(encoding="utf-8").splitlines() if ln.strip()] if missed_file.exists() else []
           if rc == 2 and not missed:
@@ -64,11 +69,21 @@ jobs:
               ("replace match guard !l.trim().is_empty() with true", "label_tier"),
               ('delete match arm "gui.type" | "gui.key"', "base_tier"),
           )
-          unexpected = [ln for ln in missed if not any(frag in ln and fn in ln for frag, fn in ALLOWED)]
+          if len(missed) > len(ALLOWED):
+              sys.stderr.write(f"Too many surviving mutants ({len(missed)} > {len(ALLOWED)}):\n" + "\n".join(missed) + "\n")
+              sys.exit(1)
+          used_slots = set()
+          unexpected = []
+          for ln in missed:
+              slot = next((idx for idx, (frag, fn) in enumerate(ALLOWED) if idx not in used_slots and frag in ln and fn in ln), None)
+              if slot is None:
+                  unexpected.append(ln)
+              else:
+                  used_slots.add(slot)
           if unexpected:
               sys.stderr.write("Unexpected surviving mutants:\n" + "\n".join(unexpected) + "\n")
               sys.exit(1)
-          print(f"OK: {len(missed)} documented equivalent mutant(s), 0 unexpected survivors.")
+          print(f"OK: {len(caught)} caught, {len(missed)} documented equivalent mutant(s), 0 unexpected survivors.")
           PY
       - name: keep the report
         if: always()
